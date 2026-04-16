@@ -155,6 +155,10 @@ function formatBufferDetail(queuedSegments: number, status: TtsPreparationEvent 
 }
 
 function getQueueTargetSegments(status: TtsPreparationEvent | null, stallCount: number): number {
+  if (stallCount > 0) {
+    return 1
+  }
+
   const minimumBufferMs = status?.minimumBufferMs ?? 0
   const baseTarget = minimumBufferMs >= 20_000
     ? 4
@@ -163,12 +167,7 @@ function getQueueTargetSegments(status: TtsPreparationEvent | null, stallCount: 
       : minimumBufferMs >= 5_000
         ? 2
         : 1
-
-  if (stallCount === 0) {
-    return baseTarget
-  }
-
-  return Math.min(4, Math.max(2, baseTarget + stallCount - 1))
+  return baseTarget
 }
 
 export function ReaderView({ book }: Props): React.JSX.Element {
@@ -215,6 +214,7 @@ export function ReaderView({ book }: Props): React.JSX.Element {
   const audibleChapterIndexRef = useRef<number | null>(null)
   const activePlaybackTokenRef = useRef<string | null>(null)
   const nextPlaybackTokenRef = useRef(0)
+  const readerBodyRef = useRef<HTMLDivElement | null>(null)
 
   const progressPercent = chunkText.length > 0 ? Math.min(100, Math.round((currentCharOffset / chunkText.length) * 100)) : 0
   const progressLabel = currentChapter
@@ -330,11 +330,19 @@ export function ReaderView({ book }: Props): React.JSX.Element {
     }
 
     const rect = activeWord.getBoundingClientRect()
+    const readerBody = readerBodyRef.current
+    const readerRect = readerBody?.getBoundingClientRect()
     const viewportHeight = window.innerHeight || 0
+    const topThreshold = readerRect
+      ? readerRect.top + readerRect.height * 0.18
+      : viewportHeight * 0.2
+    const bottomThreshold = readerRect
+      ? readerRect.bottom - readerRect.height * 0.18
+      : viewportHeight * 0.8
     const shouldScroll = rect.height === 0
-      || viewportHeight === 0
-      || rect.top < viewportHeight * 0.2
-      || rect.bottom > viewportHeight * 0.8
+      || (readerRect
+        ? rect.top < topThreshold || rect.bottom > bottomThreshold
+        : viewportHeight === 0 || rect.top < topThreshold || rect.bottom > bottomThreshold)
 
     if (!shouldScroll) {
       return
@@ -378,6 +386,8 @@ export function ReaderView({ book }: Props): React.JSX.Element {
   async function initializeReader(): Promise<void> {
     setLoadingChapter(true)
     setError(null)
+
+    void window.bookworm.tts.warmup()
 
     const [settingsResult, positionResult] = await Promise.all([
       window.bookworm.settings.get(),
@@ -786,6 +796,11 @@ export function ReaderView({ book }: Props): React.JSX.Element {
 
   async function handlePlay(): Promise<void> {
     if (!settings || preparingAudio) return
+    if (pausedRef.current || paused) {
+      await handleResume()
+      return
+    }
+
     resetQueuedAudio()
     cleanupAudio()
     setError(null)
@@ -810,11 +825,11 @@ export function ReaderView({ book }: Props): React.JSX.Element {
   async function handlePause(): Promise<void> {
     await window.bookworm.tts.pause()
     audioRef.current?.pause()
-    await persistReadingProgress(currentCharOffsetRef.current)
     setPlaying(false)
     syncStalledPlayback(false)
     pausedRef.current = true
     setPaused(true)
+    await persistReadingProgress(currentCharOffsetRef.current)
   }
 
   async function handleResume(): Promise<void> {
@@ -940,7 +955,7 @@ export function ReaderView({ book }: Props): React.JSX.Element {
         </div>
       )}
 
-      <div className="reader-body">
+      <div className="reader-body" ref={readerBodyRef}>
         <div className="chapter-controls">
           <button
             onClick={() => currentChapter && void loadChapter(currentChapter.chapterIndex - 1, 0, true)}

@@ -59,6 +59,7 @@ export function installBookwormApi(overrides: BookwormOverrides = {}): TestBookw
       remove: vi.fn(async () => ({ ok: true }))
     },
     tts: {
+      warmup: vi.fn(async () => ({ ok: true })),
       prepare: vi.fn(async () => ({ ok: true })),
       start: vi.fn(async () => ({ ok: true })),
       pause: vi.fn(async () => ({ ok: true })),

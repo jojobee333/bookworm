@@ -51,9 +51,15 @@ export function PlaybackBar({
 }: Props): React.JSX.Element {
   const [settingsExpanded, setSettingsExpanded] = useState(false)
   const selectedVoice = settings ? findVoiceOption(settings.voice) : undefined
-  const playLabel = preparing && !canPlayPreparedAudio ? preparingLabel : canPlayPreparedAudio ? 'Play now' : 'Play'
-  const playAction = canPlayPreparedAudio ? onPlayPreparedAudio : onPlay
-  const playDisabled = playing || (preparing && !canPlayPreparedAudio)
+  const playLabel = paused
+    ? 'Resume'
+    : preparing && !canPlayPreparedAudio
+      ? preparingLabel
+      : canPlayPreparedAudio
+        ? 'Play now'
+        : 'Play'
+  const playAction = paused ? onResume : canPlayPreparedAudio ? onPlayPreparedAudio : onPlay
+  const playDisabled = playing || (!paused && preparing && !canPlayPreparedAudio)
   const stopDisabled = !playing && !paused && !preparing
 
   useEffect(() => {

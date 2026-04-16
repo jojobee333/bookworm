@@ -28,6 +28,8 @@ const bookwormApi = {
   },
 
   tts: {
+    warmup: (): Promise<IpcResult<{ ok: boolean }>> =>
+      ipcRenderer.invoke('tts:warmup'),
     prepare: (options: TtsStartOptions, chunkText: string): Promise<IpcResult<{ ok: boolean }>> =>
       ipcRenderer.invoke('tts:prepare', options, chunkText),
     start: (options: TtsStartOptions, chunkText: string): Promise<IpcResult<{ ok: boolean }>> =>

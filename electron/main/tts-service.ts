@@ -60,6 +60,10 @@ export class TtsService {
     this.engine = engine
   }
 
+  async warmup(): Promise<void> {
+    await this.ensureEngineLoaded()
+  }
+
   async prepare(options: TtsStartOptions, chunkText: string): Promise<void> {
     await this.ensureEngineLoaded()
 

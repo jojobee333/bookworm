@@ -61,6 +61,8 @@ export function registerIpcHandlers(
   )
 
   // ── TTS ────────────────────────────────────────────────
+  ipcMain.handle('tts:warmup', safe(() => ttsService.warmup().then(() => ({ ok: true }))))
+
   ipcMain.handle('tts:prepare', (_e, options: TtsStartOptions, chunkText: string) =>
     safe(() => ttsService.prepare(options, chunkText).then(() => ({ ok: true })))()
   )

@@ -16,6 +16,16 @@ async function waitForPlaybackStart(api: ReturnType<typeof installBookwormApi>, 
 }
 
 describe('ReaderView', () => {
+  it('warms the TTS engine as soon as the reader opens', async () => {
+    const api = installBookwormApi()
+
+    render(<ReaderView book={sampleBook} />)
+
+    await waitFor(() => {
+      expect(api.tts.warmup).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('shows a visible narration player with transport controls and a chapter scrubber', async () => {
     installBookwormApi()
 
@@ -167,6 +177,68 @@ describe('ReaderView', () => {
 
     await waitFor(() => {
       expect(screen.getByText('mind-killer.')).toHaveClass('chapter-word--active')
+    })
+  })
+
+  it('scrolls the reader pane when the active word moves below the visible reader viewport', async () => {
+    const api = installBookwormApi()
+    const { container } = render(<ReaderView book={sampleBook} />)
+
+    await screen.findByLabelText(/chapter text/i)
+    fireEvent.click(screen.getByRole('button', { name: /play/i }))
+    await waitForPlaybackStart(api)
+
+    const readerBody = container.querySelector('.reader-body') as HTMLDivElement | null
+    expect(readerBody).not.toBeNull()
+
+    Object.defineProperty(readerBody, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        x: 0,
+        y: 100,
+        top: 100,
+        right: 600,
+        bottom: 420,
+        left: 0,
+        width: 600,
+        height: 320,
+        toJSON: () => ({})
+      })
+    })
+
+    vi.mocked(HTMLElement.prototype.scrollIntoView).mockClear()
+
+    await act(async () => {
+      api.emitAudioReady({
+        wavData: new Uint8Array([1, 2, 3]),
+        mimeType: 'audio/wav',
+        chapterIndex: 0,
+        playbackToken: getLatestPlaybackToken(api),
+        charOffset: sampleChapter.text.indexOf('mind-killer'),
+        length: 'mind-killer'.length,
+        isLastSegment: false
+      })
+    })
+
+    await waitFor(() => {
+      const activeWord = screen.getByText('mind-killer.')
+      Object.defineProperty(activeWord, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({
+          x: 0,
+          y: 430,
+          top: 430,
+          right: 280,
+          bottom: 468,
+          left: 120,
+          width: 160,
+          height: 38,
+          toJSON: () => ({})
+        })
+      })
+
+      expect(activeWord).toHaveClass('chapter-word--active')
+      expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled()
     })
   })
 
@@ -341,7 +413,7 @@ describe('ReaderView', () => {
     expect(await screen.findByText(/instant continue is active and resumes as soon as audio is ready/i)).toBeInTheDocument()
   })
 
-  it('waits for a safer queue before resuming after an underrun on slower machines', async () => {
+  it('resumes as soon as the first queued chunk arrives after an underrun', async () => {
     const api = installBookwormApi()
 
     render(<ReaderView book={sampleBook} />)
@@ -384,37 +456,6 @@ describe('ReaderView', () => {
         chapterIndex: 0,
         playbackToken: getLatestPlaybackToken(api),
         charOffset: 10,
-        length: 10,
-        isLastSegment: false
-      })
-    })
-
-    expect(getMockAudioInstances()).toHaveLength(1)
-    await waitFor(() => {
-      expect(screen.getAllByText(/holding 1\/3 chunks before resume on this machine/i).length).toBeGreaterThan(0)
-    })
-
-    await act(async () => {
-      api.emitAudioReady({
-        wavData: new Uint8Array([7, 8, 9]),
-        mimeType: 'audio/wav',
-        chapterIndex: 0,
-        playbackToken: getLatestPlaybackToken(api),
-        charOffset: 20,
-        length: 10,
-        isLastSegment: false
-      })
-    })
-
-    expect(getMockAudioInstances()).toHaveLength(1)
-
-    await act(async () => {
-      api.emitAudioReady({
-        wavData: new Uint8Array([10, 11, 12]),
-        mimeType: 'audio/wav',
-        chapterIndex: 0,
-        playbackToken: getLatestPlaybackToken(api),
-        charOffset: 30,
         length: 10,
         isLastSegment: false
       })
@@ -847,6 +888,48 @@ describe('ReaderView', () => {
       expect(getMockAudioInstances()).toHaveLength(2)
     })
     expect(getMockAudioInstances()[1]?.play).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses resume instead of restarting when Play is pressed while narration is paused', async () => {
+    const api = installBookwormApi()
+    const { container } = render(<ReaderView book={sampleBook} />)
+
+    await screen.findByLabelText(/chapter text/i)
+    fireEvent.click(screen.getByRole('button', { name: /play/i }))
+    await waitForPlaybackStart(api)
+
+    await act(async () => {
+      api.emitAudioReady({
+        wavData: new Uint8Array([1, 2, 3]),
+        mimeType: 'audio/wav',
+        chapterIndex: 0,
+        playbackToken: getLatestPlaybackToken(api),
+        charOffset: 0,
+        length: 10,
+        isLastSegment: false
+      })
+    })
+
+    await waitFor(() => {
+      expect(getMockAudioInstances()).toHaveLength(1)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /pause/i }))
+
+    const primaryButton = container.querySelector('.player-button--play')
+    expect(primaryButton).not.toBeNull()
+
+    await waitFor(() => {
+      expect(primaryButton).toHaveTextContent(/resume/i)
+    })
+
+    fireEvent.click(primaryButton as HTMLButtonElement)
+
+    await waitFor(() => {
+      expect(api.tts.resume).toHaveBeenCalledTimes(1)
+    })
+    expect(api.tts.start).toHaveBeenCalledTimes(1)
+    expect(getMockAudioInstances()[0]?.play).toHaveBeenCalledTimes(2)
   })
 
   it('ignores stale same-chapter audio after stop but accepts audio after a clean restart', async () => {

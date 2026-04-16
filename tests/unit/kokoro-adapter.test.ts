@@ -59,6 +59,21 @@ describe('KokoroAdapter', () => {
     workerInstances.length = 0
   })
 
+  it('reuses the same worker when load is requested concurrently', async () => {
+    const adapter = new KokoroAdapter()
+
+    const firstLoadPromise = adapter.load()
+    const secondLoadPromise = adapter.load()
+
+    expect(workerInstances).toHaveLength(1)
+
+    const worker = getLatestWorker()
+    worker.emit('message', { type: 'ready' })
+
+    await expect(Promise.all([firstLoadPromise, secondLoadPromise])).resolves.toEqual([undefined, undefined])
+    expect(adapter.isReady()).toBe(true)
+  })
+
   it('rejects load when the worker exits before becoming ready', async () => {
     const adapter = new KokoroAdapter()
     const loadPromise = adapter.load()

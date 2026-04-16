@@ -204,6 +204,15 @@ describe('TtsService', () => {
     expect(engine.load).toHaveBeenCalledTimes(1)
   })
 
+  it('warms the engine before playback when requested explicitly', async () => {
+    const engine = makeEngine(false)
+    const svc = new TtsService(engine)
+
+    await svc.warmup()
+
+    expect(engine.load).toHaveBeenCalledTimes(1)
+  })
+
   it('TC-011: skips load() when engine already ready', async () => {
     const engine = makeEngine(true)
     const svc = new TtsService(engine)

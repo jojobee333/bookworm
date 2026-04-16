@@ -27,6 +27,7 @@ type WorkerRequest = LoadRequest | SynthesizeRequest
 export class KokoroAdapter implements ITtsEngine {
   private worker: Worker | null = null
   private ready = false
+  private loadingPromise: Promise<void> | null = null
 
   private getWorkerPath(): string {
     return path.join(__dirname, 'workers/kokoro-worker.js')
@@ -34,15 +35,25 @@ export class KokoroAdapter implements ITtsEngine {
 
   async load(): Promise<void> {
     if (this.ready) return
+    if (this.loadingPromise) {
+      return this.loadingPromise
+    }
 
-    this.worker = new Worker(this.getWorkerPath())
+    this.worker ??= new Worker(this.getWorkerPath())
     const worker = this.worker
 
-    await new Promise<void>((resolve, reject) => {
+    this.loadingPromise = new Promise<void>((resolve, reject) => {
       const cleanup = () => {
         worker.off('message', handleMessage)
         worker.off('error', handleError)
         worker.off('exit', handleExit)
+      }
+
+      const resetWorker = () => {
+        this.ready = false
+        if (this.worker === worker) {
+          this.worker = null
+        }
       }
 
       const handleMessage = (msg: WorkerMessage) => {
@@ -52,17 +63,22 @@ export class KokoroAdapter implements ITtsEngine {
           resolve()
         } else if (msg.type === 'error') {
           cleanup()
+          resetWorker()
+          void worker.terminate().catch(() => undefined)
           reject(new Error(msg.error ?? 'Kokoro worker failed to load'))
         }
       }
 
       const handleError = (error: Error) => {
         cleanup()
+        resetWorker()
+        void worker.terminate().catch(() => undefined)
         reject(error)
       }
 
       const handleExit = (code: number) => {
         cleanup()
+        resetWorker()
         reject(new Error(code === 0
           ? 'Kokoro worker exited before load completed'
           : `Kokoro worker exited with code ${code} before load completed`))
@@ -72,7 +88,11 @@ export class KokoroAdapter implements ITtsEngine {
       worker.once('error', handleError)
       worker.once('exit', handleExit)
       worker.postMessage({ type: 'load' } satisfies WorkerRequest)
+    }).finally(() => {
+      this.loadingPromise = null
     })
+
+    return this.loadingPromise
   }
 
   async synthesize(text: string, options: TtsOptions): Promise<TtsSynthesisResult> {
@@ -127,6 +147,7 @@ export class KokoroAdapter implements ITtsEngine {
       await this.worker.terminate()
       this.worker = null
       this.ready = false
+      this.loadingPromise = null
     }
   }
 }

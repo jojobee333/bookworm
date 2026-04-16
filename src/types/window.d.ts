@@ -22,6 +22,7 @@ declare global {
         remove(bookId: string): Promise<IpcResult<{ ok: boolean }>>
       }
       tts: {
+        warmup(): Promise<IpcResult<{ ok: boolean }>>
         prepare(options: TtsStartOptions, chunkText: string): Promise<IpcResult<{ ok: boolean }>>
         start(options: TtsStartOptions, chunkText: string): Promise<IpcResult<{ ok: boolean }>>
         pause(): Promise<IpcResult<{ ok: boolean }>>
